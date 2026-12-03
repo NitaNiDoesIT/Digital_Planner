@@ -234,7 +234,7 @@
       <div class="pt-2 border-t border-themeBorder flex items-center justify-between text-[11px]">
         <span id="cloudSyncStatus" class="flex items-center gap-1.5 font-medium text-themeMuted">
           <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-          Local Preview Mode
+          Connecting...
         </span>
         <button id="signOutBtn" onclick="handleSupabaseLogout()" class="hidden font-semibold text-rose-500 hover:underline">
           Sign Out
@@ -266,6 +266,19 @@
   <!-- ========================================================= -->
   <main class="flex-1 md:pl-64 lg:pl-72">
     <div class="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8">
+
+      <!-- ========================================================= -->
+      <!-- DIAGNOSTIC SYNC BANNER (SHOWS EXACT SUPABASE ERROR IF ANY) -->
+      <!-- ========================================================= -->
+      <div id="syncDiagnosticBanner" class="hidden mb-6 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 flex items-start justify-between gap-3">
+        <div class="text-xs text-rose-800 dark:text-rose-200 space-y-1">
+          <p class="font-bold text-sm flex items-center gap-1.5">
+            <span>⚠️ Cloud Sync Attention Needed</span>
+          </p>
+          <p id="syncDiagnosticText" class="leading-relaxed"></p>
+        </div>
+        <button onclick="document.getElementById('syncDiagnosticBanner').classList.add('hidden')" class="text-xs font-bold text-rose-600 hover:underline shrink-0">Dismiss</button>
+      </div>
 
       <!-- ========================================================= -->
       <!-- TAB 1: TODAY'S DASHBOARD                                  -->
@@ -874,10 +887,10 @@
 
   <script>
     // =========================================================================
-    // SUPABASE CLOUD SYNC CONFIGURATION (PASTE YOUR KEYS HERE WHEN READY)
+    // SUPABASE CLOUD SYNC CONFIGURATION
     // =========================================================================
-    const SUPABASE_URL = 'YOUR_SUPABASE_PROJECT_URL';
-    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_PUBLIC_KEY';
+    const SUPABASE_URL = 'https://odoojincsfzyusvysamh.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_efTq7CTYu6bl7rdiXj_ZwQ_VNxWVX5e';
 
     const isSupabaseConfigured =
       SUPABASE_URL.startsWith('https://') &&
@@ -890,6 +903,8 @@
 
     let currentCloudUser = null;
     let cloudSaveTimer = null;
+    let realtimeSubscription = null;
+    let isApplyingRemoteUpdate = false;
 
     // =========================================================================
     // STATE MANAGEMENT & DEFAULT SEED DATA (WITH YYYY-MM-DD HISTORY ENGINE)
@@ -1226,7 +1241,7 @@
       try {
         syncTodayToHistory();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        if (supabaseClient && currentCloudUser) {
+        if (supabaseClient && currentCloudUser && !isApplyingRemoteUpdate) {
           scheduleCloudSync();
         }
         if (!silent) showToast('Changes saved');
@@ -1238,6 +1253,31 @@
     // =========================================================================
     // SUPABASE AUTHENTICATION & REAL-TIME SYNC ENGINE
     // =========================================================================
+    function showDiagnosticError(message) {
+      const banner = document.getElementById('syncDiagnosticBanner');
+      const textEl = document.getElementById('syncDiagnosticText');
+      if (banner && textEl) {
+        textEl.innerHTML = message;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function hideDiagnosticError() {
+      const banner = document.getElementById('syncDiagnosticBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function formatSupabaseSyncError(err) {
+      const msg = (err && (err.message || err.details || JSON.stringify(err))) || 'Unknown connection error';
+      if (msg.includes('planner_state') || err?.code === '42P01' || err?.code === 'PGRST205') {
+        return `Your login worked, but the <strong>planner_state</strong> database table hasn't been created in Supabase yet. Open your Supabase <strong>SQL Editor</strong> and run the <code>create table planner_state...</code> SQL script from the Deployment Guide. <br><span class="opacity-75 text-[11px]">Raw error: ${escapeHtml(msg)}</span>`;
+      }
+      if (err?.code === '42501' || msg.toLowerCase().includes('row-level security') || msg.toLowerCase().includes('permission')) {
+        return `Supabase blocked saving because of <strong>Row-Level Security (RLS)</strong>. Make sure you ran the <code>create policy "Owner can manage own planner data"</code> SQL command in your Supabase SQL Editor. <br><span class="opacity-75 text-[11px]">Raw error: ${escapeHtml(msg)}</span>`;
+      }
+      return `Supabase reported: <strong>${escapeHtml(msg)}</strong> (Changes are safely saved locally on this device in the meantime.)`;
+    }
+
     function updateSyncBadge(statusText, colorClass) {
       const el = document.getElementById('cloudSyncStatus');
       if (!el) return;
@@ -1247,7 +1287,7 @@
     function scheduleCloudSync() {
       updateSyncBadge('Syncing...', 'bg-amber-400 animate-pulse');
       clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = setTimeout(pushStateToCloud, 700);
+      cloudSaveTimer = setTimeout(pushStateToCloud, 600);
     }
 
     async function pushStateToCloud() {
@@ -1262,10 +1302,12 @@
           });
 
         if (error) throw error;
-        updateSyncBadge('Cloud Synced', 'bg-emerald-500');
+        hideDiagnosticError();
+        updateSyncBadge('Cloud Synced (Live)', 'bg-emerald-500');
       } catch (err) {
         console.error('Cloud sync push error:', err);
-        updateSyncBadge('Sync Offline (Saved Locally)', 'bg-rose-500');
+        updateSyncBadge('Sync Error (See Banner)', 'bg-rose-500');
+        showDiagnosticError(formatSupabaseSyncError(err));
       }
     }
 
@@ -1282,21 +1324,56 @@
         if (error) throw error;
 
         if (row && row.data && Object.keys(row.data).length > 0) {
+          isApplyingRemoteUpdate = true;
           state = row.data;
           if (!state.history) state.history = generateSeedHistory();
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          isApplyingRemoteUpdate = false;
         } else {
           await pushStateToCloud();
         }
 
+        hideDiagnosticError();
         selectedZoneDay = DAYS_OF_WEEK[getActiveDateObj().getDay()];
         applyTheme();
         renderAll();
-        updateSyncBadge('Cloud Synced', 'bg-emerald-500');
+        subscribeToRealtimeChanges();
+        updateSyncBadge('Cloud Synced (Live)', 'bg-emerald-500');
       } catch (err) {
+        isApplyingRemoteUpdate = false;
         console.error('Cloud sync pull error:', err);
-        updateSyncBadge('Offline Mode', 'bg-rose-500');
+        updateSyncBadge('Sync Error (See Banner)', 'bg-rose-500');
+        showDiagnosticError(formatSupabaseSyncError(err));
       }
+    }
+
+    function subscribeToRealtimeChanges() {
+      if (!supabaseClient || !currentCloudUser || realtimeSubscription) return;
+
+      realtimeSubscription = supabaseClient
+        .channel('planner-live-sync')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'planner_state',
+            filter: `user_id=eq.${currentCloudUser.id}`
+          },
+          (payload) => {
+            if (payload.new && payload.new.data) {
+              isApplyingRemoteUpdate = true;
+              state = payload.new.data;
+              if (!state.history) state.history = generateSeedHistory();
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+              applyTheme();
+              renderAll();
+              isApplyingRemoteUpdate = false;
+              updateSyncBadge('Cloud Synced (Live)', 'bg-emerald-500');
+            }
+          }
+        )
+        .subscribe();
     }
 
     async function handleSupabaseLogin(e) {
@@ -1318,7 +1395,13 @@
       btn.innerText = 'Sign In to Planner';
 
       if (error) {
-        errBox.innerText = error.message || 'Invalid login credentials.';
+        let friendlyErr = error.message || 'Invalid login credentials.';
+        if (friendlyErr.toLowerCase().includes('email not confirmed')) {
+          friendlyErr = 'Email not confirmed: In Supabase → Authentication → Users, click the three dots next to your user and select "Confirm user", or recreate the user with "Auto Confirm User" checked.';
+        } else if (friendlyErr.toLowerCase().includes('invalid login credentials')) {
+          friendlyErr = 'Invalid login credentials: Double-check that you created this user under Supabase → Authentication → Users (public signups are disabled).';
+        }
+        errBox.innerText = friendlyErr;
         errBox.classList.remove('hidden');
         return;
       }
@@ -1332,6 +1415,10 @@
 
     async function handleSupabaseLogout() {
       if (!supabaseClient) return;
+      if (realtimeSubscription) {
+        supabaseClient.removeChannel(realtimeSubscription);
+        realtimeSubscription = null;
+      }
       await supabaseClient.auth.signOut();
       currentCloudUser = null;
       document.getElementById('signOutBtn').classList.add('hidden');
@@ -1466,6 +1553,7 @@
       selectedZoneDay = DAYS_OF_WEEK[getActiveDateObj().getDay()];
       applyTheme();
       renderAll();
+      saveState();
       closeResetModal();
       showToast('Demo data & 95-day history restored');
     }
@@ -2587,7 +2675,7 @@
         return;
       }
       const r = scores.rec;
-      box.innerHTML = `<strong>${iso}</strong> &bull; Habits: <strong>${(r.habitsCompleted || []).length}/${r.habitsTotal || 5}</strong> (${scores.habitPct}%) &bull; Resets: <strong>${(r.morningDone || 0) + (r.eveningDone || 0)}/${(r.morningTotal || 3) + (r.eveningTotal || 3)}</strong> &bull; Zone Tasks: <strong>${r.zoneDone || 0}/${r.zoneTotal || 3}</strong>`;
+      box.innerHTML = `<strong>${iso}</strong> &bull; Habits: <strong>${(r.habitsCompleted || []).length}/${r.habitsTotal || 5}</strong> (${scores.habitPct}%) &bull; Resets: <strong>${(r.morningDone || 0) + (r.eveningDone || 0)}/${(r.morningTotal || 3) + (r.eveningTotal || 3)}</strong> (${scores.resetPct}%) &bull; Zone Tasks: <strong>${r.zoneDone || 0}/${r.zoneTotal || 3}</strong>`;
     }
 
     function renderYearlyDashboard() {
