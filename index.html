@@ -308,7 +308,7 @@
                 <span id="viewingOffsetBadge" class="hidden text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"></span>
               </div>
               <div class="flex items-center gap-2">
-                <h2 id="greetingText" class="font-serif text-2xl sm:text-3xl font-semibold tracking-tight">Good morning, friend</h2>
+                <h2 id="greetingText" class="font-serif text-2xl sm:text-3xl font-semibold tracking-tight">Good morning</h2>
                 <button onclick="editGreeting()" title="Edit greeting" class="p-1.5 rounded-lg text-themeMuted hover:text-themePrimary hover:bg-themePrimarySoft transition">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                 </button>
@@ -344,7 +344,7 @@
             <div class="p-3.5 rounded-2xl bg-themeBg border border-themeBorder flex items-center justify-between">
               <div>
                 <span class="text-xs font-semibold text-themeMuted block">Hydration</span>
-                <span class="text-sm font-bold text-themePrimary"><span id="waterCount">6</span> / 8 glasses</span>
+                <span class="text-sm font-bold text-themePrimary"><span id="waterCount">0</span> / 8 glasses</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <button onclick="changeWater(-1)" class="w-8 h-8 rounded-xl bg-themeCard border border-themeBorder font-bold hover:border-themePrimary transition">−</button>
@@ -378,7 +378,7 @@
                   <h3 class="font-serif text-xl font-semibold">Today's Priorities & Tasks</h3>
                   <p class="text-xs text-themeMuted">Unfinished tasks automatically carry forward tomorrow</p>
                 </div>
-                <span id="priorityCounter" class="text-xs font-bold px-3 py-1 rounded-full bg-themePrimarySoft text-themePrimary">1 / 3 Completed</span>
+                <span id="priorityCounter" class="text-xs font-bold px-3 py-1 rounded-full bg-themePrimarySoft text-themePrimary">0 / 3 Completed</span>
               </div>
 
               <div class="mb-5">
@@ -905,6 +905,26 @@
 
   <script>
     // =========================================================================
+    // SUPABASE CLOUD SYNC CONFIGURATION
+    // =========================================================================
+    const SUPABASE_URL = 'https://odoojincsfzyusvysamh.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_efTq7CTYu6bl7rdiXj_ZwQ_VNxWVX5e';
+
+    const isSupabaseConfigured =
+      SUPABASE_URL.startsWith('https://') &&
+      SUPABASE_ANON_KEY.length > 20 &&
+      window.supabase;
+
+    const supabaseClient = isSupabaseConfigured
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    let currentCloudUser = null;
+    let cloudSaveTimer = null;
+    let isApplyingRemoteUpdate = false;
+    let realtimeSubscription = null;
+
+    // =========================================================================
     // STATE MANAGEMENT & CLEAN DEFAULT DATA
     // =========================================================================
     const STORAGE_KEY = 'life_home_planner_clean_v1';
@@ -1092,7 +1112,6 @@
       rec.habitsCompleted = (rec.habitsCompleted || []).filter(id => validIds.has(id));
       rec.habitsTotal = state.habits.length;
 
-      // Only overwrite live home checklist counts when viewing actual Today
       if (todayISO === realTodayISO) {
         rec.morningDone = state.home.morning.filter(i => i.done).length;
         rec.morningTotal = state.home.morning.length;
@@ -1279,6 +1298,12 @@
           isApplyingRemoteUpdate = true;
           state = row.data;
           if (!state.history) state.history = {};
+          if (!state.dailyRecords) state.dailyRecords = {};
+          const activeIso = getTodayDateString();
+          const rec = getDailyRecord(activeIso);
+          state.checkIn = rec.checkIn;
+          state.tasks = rec.tasks;
+          state.schedule = rec.schedule;
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           isApplyingRemoteUpdate = false;
         } else {
@@ -1302,30 +1327,93 @@
     function subscribeToRealtimeChanges() {
       if (!supabaseClient || !currentCloudUser || realtimeSubscription) return;
 
-      realtimeSubscription = supabaseClient
-        .channel('planner-live-sync')
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'planner_state',
-            filter: `user_id=eq.${currentCloudUser.id}`
-          },
-          (payload) => {
-            if (payload.new && payload.new.data) {
+      try {
+        // Test whether the current environment permits outbound WebSockets (e.g., blocked in Canvas sandbox)
+        const testWsUrl = SUPABASE_URL.replace('https://', 'wss://') + `/realtime/v1/websocket?apikey=${SUPABASE_ANON_KEY}&vsn=2.0.0`;
+        const probe = new WebSocket(testWsUrl);
+        probe.onopen = () => {
+          probe.close();
+          startSupabaseRealtimeChannel();
+        };
+        probe.onerror = () => {
+          // Silently fall back to HTTPS polling/sync when WebSockets are blocked by preview sandbox
+          startPeriodicCloudPoll();
+        };
+      } catch (_err) {
+        startPeriodicCloudPoll();
+      }
+    }
+
+    function startSupabaseRealtimeChannel() {
+      if (!supabaseClient || !currentCloudUser || realtimeSubscription) return;
+      try {
+        realtimeSubscription = supabaseClient
+          .channel('planner-live-sync')
+          .on(
+            'postgres_changes',
+            {
+              event: '*',
+              schema: 'public',
+              table: 'planner_state',
+              filter: `user_id=eq.${currentCloudUser.id}`
+            },
+            (payload) => {
+              if (payload.new && payload.new.data) {
+                isApplyingRemoteUpdate = true;
+                state = payload.new.data;
+                if (!state.history) state.history = {};
+                if (!state.dailyRecords) state.dailyRecords = {};
+                const activeIso = getTodayDateString();
+                const rec = getDailyRecord(activeIso);
+                state.checkIn = rec.checkIn;
+                state.tasks = rec.tasks;
+                state.schedule = rec.schedule;
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                applyTheme();
+                renderAll();
+                isApplyingRemoteUpdate = false;
+                updateSyncBadge('Cloud Synced (Live)', 'bg-emerald-500');
+              }
+            }
+          )
+          .subscribe();
+      } catch (_err) {
+        startPeriodicCloudPoll();
+      }
+    }
+
+    let cloudPollInterval = null;
+    function startPeriodicCloudPoll() {
+      if (cloudPollInterval) return;
+      updateSyncBadge('Cloud Synced (HTTPS)', 'bg-emerald-500');
+      cloudPollInterval = setInterval(async () => {
+        if (!supabaseClient || !currentCloudUser || document.hidden) return;
+        try {
+          const { data: row } = await supabaseClient
+            .from('planner_state')
+            .select('data')
+            .eq('user_id', currentCloudUser.id)
+            .maybeSingle();
+          if (row && row.data && Object.keys(row.data).length > 0) {
+            const incomingStr = JSON.stringify(row.data);
+            if (incomingStr !== JSON.stringify(state)) {
               isApplyingRemoteUpdate = true;
-              state = payload.new.data;
+              state = row.data;
               if (!state.history) state.history = {};
+              if (!state.dailyRecords) state.dailyRecords = {};
+              const activeIso = getTodayDateString();
+              const rec = getDailyRecord(activeIso);
+              state.checkIn = rec.checkIn;
+              state.tasks = rec.tasks;
+              state.schedule = rec.schedule;
               localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
               applyTheme();
               renderAll();
               isApplyingRemoteUpdate = false;
-              updateSyncBadge('Cloud Synced (Live)', 'bg-emerald-500');
             }
           }
-        )
-        .subscribe();
+        } catch (_e) {}
+      }, 15000);
     }
 
     async function handleSupabaseLogin(e) {
@@ -1370,6 +1458,10 @@
       if (realtimeSubscription) {
         supabaseClient.removeChannel(realtimeSubscription);
         realtimeSubscription = null;
+      }
+      if (cloudPollInterval) {
+        clearInterval(cloudPollInterval);
+        cloudPollInterval = null;
       }
       await supabaseClient.auth.signOut();
       currentCloudUser = null;
@@ -2080,6 +2172,9 @@
 
       const vault = document.getElementById('recipeVaultContainer');
       vault.innerHTML = '';
+      if (state.meals.recipes.length === 0) {
+        vault.innerHTML = `<p class="text-xs text-themeMuted italic col-span-2">No saved recipes yet. Add items directly to your Smart Grocery List on the right.</p>`;
+      }
       state.meals.recipes.forEach(recipe => {
         const card = document.createElement('div');
         card.className = 'p-4 rounded-2xl bg-themeBg border border-themeBorder flex flex-col justify-between gap-3';
@@ -2662,7 +2757,7 @@
         return;
       }
       const r = scores.rec;
-      box.innerHTML = `<strong>${iso}</strong> &bull; Habits: <strong>${(r.habitsCompleted || []).length}/${r.habitsTotal || 5}</strong> (${scores.habitPct}%) &bull; Resets: <strong>${(r.morningDone || 0) + (r.eveningDone || 0)}/${(r.morningTotal || 3) + (r.eveningTotal || 3)}</strong> (${scores.resetPct}%) &bull; Zone Tasks: <strong>${r.zoneDone || 0}/${r.zoneTotal || 3}</strong>`;
+      box.innerHTML = `<strong>${iso}</strong> &bull; Habits: <strong>${(r.habitsCompleted || []).length}/${r.habitsTotal || 4}</strong> (${scores.habitPct}%) &bull; Resets: <strong>${(r.morningDone || 0) + (r.eveningDone || 0)}/${(r.morningTotal || 3) + (r.eveningTotal || 3)}</strong> (${scores.resetPct}%) &bull; Zone Tasks: <strong>${r.zoneDone || 0}/${r.zoneTotal || 3}</strong>`;
     }
 
     function renderYearlyDashboard() {
