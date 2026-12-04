@@ -227,7 +227,7 @@
       </button>
 
       <button onclick="confirmResetDemo()" class="w-full text-center text-[11px] text-themeMuted hover:text-themePrimary py-1 transition">
-        Restore Demo Data
+        Reset Planner to Clean Slate
       </button>
 
       <!-- Cloud Sync Status & Sign Out -->
@@ -288,7 +288,25 @@
         <div class="bg-themeCard border border-themeBorder rounded-3xl p-5 sm:p-6 shadow-sm">
           <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-themeBorder">
             <div>
-              <p id="todayDateLabel" class="text-xs font-bold uppercase tracking-wider text-themePrimary mb-1"></p>
+              <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                <div class="inline-flex items-center gap-1 bg-themeBg border border-themeBorder rounded-xl p-1">
+                  <button onclick="shiftActiveDay(-1)" title="Previous Day" class="w-7 h-7 rounded-lg flex items-center justify-center text-themeMuted hover:text-themePrimary hover:bg-themeCard transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                  </button>
+                  <button id="jumpTodayBtn" onclick="jumpToRealToday()" class="px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider text-themePrimary hover:bg-themeCard transition">
+                    Today
+                  </button>
+                  <button onclick="shiftActiveDay(1)" title="Next Day" class="w-7 h-7 rounded-lg flex items-center justify-center text-themeMuted hover:text-themePrimary hover:bg-themeCard transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                  </button>
+                  <label title="Pick any date" class="w-7 h-7 rounded-lg flex items-center justify-center text-themeMuted hover:text-themePrimary hover:bg-themeCard cursor-pointer transition relative">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <input id="dayDatePickerInput" type="date" onchange="jumpToSpecificDate(this.value)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full">
+                  </label>
+                </div>
+                <p id="todayDateLabel" class="text-xs font-bold uppercase tracking-wider text-themePrimary"></p>
+                <span id="viewingOffsetBadge" class="hidden text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"></span>
+              </div>
               <div class="flex items-center gap-2">
                 <h2 id="greetingText" class="font-serif text-2xl sm:text-3xl font-semibold tracking-tight">Good morning, friend</h2>
                 <button onclick="editGreeting()" title="Edit greeting" class="p-1.5 rounded-lg text-themeMuted hover:text-themePrimary hover:bg-themePrimarySoft transition">
@@ -299,7 +317,7 @@
 
             <button onclick="simulateRollover()" class="self-start lg:self-auto px-4 py-2.5 rounded-2xl bg-themePrimarySoft text-themePrimary border border-themeBorder text-xs font-semibold hover:bg-themePrimary hover:text-white transition flex items-center gap-2">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
-              Simulate Next Day Rollover
+              Roll Over Unfinished Tasks
             </button>
           </div>
 
@@ -866,11 +884,11 @@
   <!-- ========================================================= -->
   <div id="resetModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs items-center justify-center p-4">
     <div class="bg-themeCard border border-themeBorder rounded-3xl p-6 w-full max-w-sm shadow-xl">
-      <h3 class="font-serif text-xl font-semibold mb-2">Restore Demo Data?</h3>
-      <p class="text-xs text-themeMuted leading-relaxed mb-5">This will reset all tasks, checklists, meal plans, and restore the 95-day sample history log.</p>
+      <h3 class="font-serif text-xl font-semibold mb-2">Reset to Clean Slate?</h3>
+      <p class="text-xs text-themeMuted leading-relaxed mb-5">This will clear all tasks, schedule blocks, meal plans, and historical logs so you can start completely fresh.</p>
       <div class="flex justify-end gap-2">
         <button onclick="closeResetModal()" class="px-4 py-2 rounded-xl border border-themeBorder text-xs font-semibold">Cancel</button>
-        <button onclick="executeResetDemo()" class="px-4 py-2 rounded-xl bg-themePrimary text-white text-xs font-semibold">Restore Demo</button>
+        <button onclick="executeResetDemo()" class="px-4 py-2 rounded-xl bg-themePrimary text-white text-xs font-semibold">Reset Planner</button>
       </div>
     </div>
   </div>
@@ -887,29 +905,9 @@
 
   <script>
     // =========================================================================
-    // SUPABASE CLOUD SYNC CONFIGURATION
+    // STATE MANAGEMENT & CLEAN DEFAULT DATA
     // =========================================================================
-    const SUPABASE_URL = 'https://odoojincsfzyusvysamh.supabase.co';
-    const SUPABASE_ANON_KEY = 'sb_publishable_efTq7CTYu6bl7rdiXj_ZwQ_VNxWVX5e';
-
-    const isSupabaseConfigured =
-      SUPABASE_URL.startsWith('https://') &&
-      SUPABASE_ANON_KEY.length > 20 &&
-      !SUPABASE_URL.includes('YOUR_SUPABASE');
-
-    const supabaseClient = isSupabaseConfigured
-      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-      : null;
-
-    let currentCloudUser = null;
-    let cloudSaveTimer = null;
-    let realtimeSubscription = null;
-    let isApplyingRemoteUpdate = false;
-
-    // =========================================================================
-    // STATE MANAGEMENT & DEFAULT SEED DATA (WITH YYYY-MM-DD HISTORY ENGINE)
-    // =========================================================================
-    const STORAGE_KEY = 'life_home_planner_v2';
+    const STORAGE_KEY = 'life_home_planner_clean_v1';
 
     const DAYS_OF_WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const SHORT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -933,100 +931,35 @@
       return formatLocalISO(getActiveDateObj(offsetDays));
     }
 
-    function generateSeedHistory() {
-      const history = {};
-      const baseDate = new Date();
-      const habitIds = ['h1', 'h2', 'h3', 'h4', 'h5'];
-
-      for (let i = 95; i >= 1; i--) {
-        const d = new Date(baseDate);
-        d.setDate(d.getDate() - i);
-        const iso = formatLocalISO(d);
-        const dow = d.getDay();
-
-        const seed = (d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
-        const roll = (n) => ((seed * (n + 7) * 9301 + 49297) % 233280) / 233280;
-
-        const completedHabits = [];
-        if (roll(1) > 0.28) completedHabits.push('h1');
-        if (roll(2) > 0.35) completedHabits.push('h2');
-        if (roll(3) > 0.25) completedHabits.push('h3');
-        if (roll(4) > 0.20) completedHabits.push('h4');
-        if (roll(5) > 0.22) completedHabits.push('h5');
-
-        const isWeekendResetBlock = (dow === 5 || dow === 6 || dow === 0);
-        const morningTotal = 3;
-        const morningDone = roll(6) > 0.15 ? 3 : 2;
-        const eveningTotal = 3;
-        const eveningDone = roll(7) > 0.20 ? 3 : 2;
-
-        const zoneTotal = 3;
-        const zoneDone = isWeekendResetBlock
-          ? (roll(8) > 0.15 ? 3 : 2)
-          : (roll(8) > 0.35 ? 3 : (roll(9) > 0.3 ? 2 : 1));
-
-        const deepCleanDone = isWeekendResetBlock && roll(10) > 0.35 ? 1 : 0;
-
-        history[iso] = {
-          habitsCompleted: completedHabits,
-          habitsTotal: habitIds.length,
-          morningDone,
-          morningTotal,
-          eveningDone,
-          eveningTotal,
-          zoneDone,
-          zoneTotal,
-          deepCleanDone
-        };
-      }
-      return history;
-    }
-
     const DEFAULT_STATE = {
       settings: {
         palette: 'sage',
         darkMode: false,
-        greeting: 'Good morning, friend',
+        greeting: 'Good morning',
         dayOffset: 0
       },
       checkIn: {
         mood: 'Calm',
-        energy: 4,
-        water: 6,
+        energy: 3,
+        water: 0,
         sleep: 8.0
       },
-      tasks: [
-        { id: 't1', text: 'Complete 30-minute daily zone cleaning mission', type: 'priority', done: false, rolledOver: false },
-        { id: 't2', text: 'Review weekly budget & meal prep list', type: 'priority', done: false, rolledOver: false },
-        { id: 't3', text: 'Prep dinner ingredients before 5 PM', type: 'priority', done: true, rolledOver: false },
-        { id: 't4', text: 'Reply to messages & confirm appointments', type: 'general', done: false, rolledOver: true },
-        { id: 't5', text: 'Order replacement HVAC & water filters', type: 'general', done: false, rolledOver: false },
-        { id: 't6', text: 'Drop off returns / errands', type: 'general', done: true, rolledOver: false }
-      ],
-      schedule: {
-        6: { title: '5 AM Wakeup / Morning Workout', category: 'Workout' },
-        7: { title: 'Morning Home Reset & Coffee', category: 'Home' },
-        8: { title: '1-Mile Walk & Podcast', category: 'Workout' },
-        9: { title: 'Focused Work Block', category: 'Work' },
-        12: { title: 'Lunch & Kitchen Tidy', category: 'Home' },
-        14: { title: 'Afternoon Deep Focus', category: 'Work' },
-        17: { title: 'Dinner Prep & Evening Kitchen Reset', category: 'Home' }
-      },
+      tasks: [],
+      schedule: {},
       habits: [
-        { id: 'h1', name: '5 AM Wakeup / Workout', target: 4 },
-        { id: 'h2', name: '1-Mile Walk', target: 4 },
-        { id: 'h3', name: '8+ Hrs Sleep', target: 5 },
-        { id: 'h4', name: '80oz Water', target: 6 },
-        { id: 'h5', name: 'Evening Kitchen Reset', target: 6 }
+        { id: 'h1', name: 'Morning Workout', target: 4 },
+        { id: 'h2', name: 'Daily Walk', target: 5 },
+        { id: 'h3', name: '80oz Water', target: 6 },
+        { id: 'h4', name: 'Evening Kitchen Reset', target: 6 }
       ],
       home: {
         morning: [
-          { id: 'm1', text: 'Make bed', done: true },
-          { id: 'm2', text: 'Start one load of laundry', done: true },
+          { id: 'm1', text: 'Make bed', done: false },
+          { id: 'm2', text: 'Start one load of laundry', done: false },
           { id: 'm3', text: 'Empty dishwasher', done: false }
         ],
         evening: [
-          { id: 'e1', text: 'Wipe kitchen counters & sink', done: true },
+          { id: 'e1', text: 'Wipe kitchen counters & sink', done: false },
           { id: 'e2', text: 'Tidy living room (10-min pickup)', done: false },
           { id: 'e3', text: 'Prep coffee for tomorrow', done: false }
         ],
@@ -1066,7 +999,7 @@
           Friday: {
             title: 'Kitchen Deep Wipe & Fridge Check',
             tasks: [
-              { id: 'z13', text: 'Clear out expired items & wipe fridge shelves', done: true },
+              { id: 'z13', text: 'Clear out expired items & wipe fridge shelves', done: false },
               { id: 'z14', text: 'Degrease stovetop & range hood', done: false },
               { id: 'z15', text: 'Sanitize kitchen sink & garbage disposal', done: false }
             ]
@@ -1091,10 +1024,10 @@
         weekly: [
           { id: 'w1', text: 'Deep clean coffee maker & descale kettle', done: false },
           { id: 'w2', text: 'Wipe down baseboards in main hallway', done: false },
-          { id: 'w3', text: 'Vacuum upholstered chairs & pet areas', done: true }
+          { id: 'w3', text: 'Vacuum upholstered chairs & pet areas', done: false }
         ],
         seasonal: [
-          { id: 's1', text: 'Replace HVAC & fridge water filters', done: true },
+          { id: 's1', text: 'Replace HVAC & fridge water filters', done: false },
           { id: 's2', text: 'Wash interior windows & vacuum tracks', done: false },
           { id: 's3', text: 'Guest bedroom refresh & fresh linens check', done: false },
           { id: 's4', text: 'Declutter pantry & check expiration dates', done: false }
@@ -1102,81 +1035,25 @@
       },
       meals: {
         grid: {
-          Breakfast: { Mon: 'Greek Yogurt & Berries', Tue: 'Avocado Toast & Eggs', Wed: 'Oatmeal w/ Cinnamon', Thu: 'Smoothie Bowl', Fri: 'Scrambled Eggs & Fruit', Sat: 'Pancakes', Sun: 'Veggie Omelet' },
-          Lunch: { Mon: 'Turkey & Spinach Wrap', Tue: 'Leftover Chicken Bowl', Wed: 'Mediterranean Salad', Thu: 'Tomato Basil Soup', Fri: 'Tuna Melt', Sat: 'Picnic Snack Plate', Sun: 'Leftovers Buffet' },
-          Dinner: { Mon: 'Lemon Herb Chicken & Rice', Tue: 'Sheet Pan Salmon & Veggies', Wed: 'Slow Cooker Taco Bowls', Thu: 'Garlic Butter Pasta', Fri: 'Homemade Pizza Night', Sat: 'Grilled Burgers & Salad', Sun: 'Roast Veggie Stir-Fry' },
-          Snacks: { Mon: 'Apple & Peanut Butter', Tue: 'Hummus & Carrots', Wed: 'Almonds & Dark Choc', Thu: 'Cottage Cheese', Fri: 'Popcorn', Sat: 'Fresh Berries', Sun: 'Trail Mix' }
+          Breakfast: { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '', Sat: '', Sun: '' },
+          Lunch: { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '', Sat: '', Sun: '' },
+          Dinner: { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '', Sat: '', Sun: '' },
+          Snacks: { Mon: '', Tue: '', Wed: '', Thu: '', Fri: '', Sat: '', Sun: '' }
         },
-        recipes: [
-          {
-            id: 'r1',
-            name: 'Lemon Herb Chicken & Rice',
-            time: '30 mins',
-            ingredients: [
-              { name: 'Chicken Breasts (1.5 lbs)', category: 'Meat & Protein', staple: false },
-              { name: 'Fresh Lemons (2)', category: 'Produce', staple: false },
-              { name: 'Broccoli Crowns', category: 'Produce', staple: false },
-              { name: 'Jasmine Rice', category: 'Pantry', staple: true },
-              { name: 'Olive Oil & Garlic Powder', category: 'Pantry', staple: true }
-            ]
-          },
-          {
-            id: 'r2',
-            name: 'Sheet Pan Salmon & Asparagus',
-            time: '25 mins',
-            ingredients: [
-              { name: 'Salmon Fillets (4)', category: 'Meat & Protein', staple: false },
-              { name: 'Fresh Asparagus Bunch', category: 'Produce', staple: false },
-              { name: 'Cherry Tomatoes', category: 'Produce', staple: false },
-              { name: 'Unsalted Butter', category: 'Dairy & Fridge', staple: true }
-            ]
-          },
-          {
-            id: 'r3',
-            name: 'Slow Cooker Taco Bowls',
-            time: '15m prep',
-            ingredients: [
-              { name: 'Ground Turkey or Beef', category: 'Meat & Protein', staple: false },
-              { name: 'Black Beans (2 cans)', category: 'Pantry', staple: true },
-              { name: 'Shredded Cheddar Cheese', category: 'Dairy & Fridge', staple: false },
-              { name: 'Avocados (3)', category: 'Produce', staple: false },
-              { name: 'Salsa Jar', category: 'Pantry', staple: false }
-            ]
-          }
-        ],
-        pantryStaples: ['Olive Oil & Garlic Powder', 'Jasmine Rice', 'Unsalted Butter', 'Black Beans (2 cans)', 'Salt & Pepper'],
-        groceries: [
-          { id: 'g1', name: 'Fresh Spinach', category: 'Produce', checked: false },
-          { id: 'g2', name: 'Honeycrisp Apples', category: 'Produce', checked: true },
-          { id: 'g3', name: 'Greek Yogurt', category: 'Dairy & Fridge', checked: false },
-          { id: 'g4', name: 'Jasmine Rice', category: 'Pantry', checked: false }
-        ]
+        recipes: [],
+        pantryStaples: ['Salt & Pepper', 'Olive Oil'],
+        groceries: []
       },
       calendar: {
-        tasksByDate: {
-          [formatLocalISO(new Date())]: ['Complete weekly meal plan', 'Evening kitchen reset'],
-          [formatLocalISO(new Date(Date.now() + 2 * 86400000))]: ['Weekend deep-clean block', 'Wash bed sheets'],
-          [formatLocalISO(new Date(Date.now() + 5 * 86400000))]: ['Family dinner night']
-        },
-        brainDump: '• Look into new storage bins for the linen closet\n• Schedule annual car inspection next week\n• Gift idea for Mom: ceramic pour-over coffee set',
+        tasksByDate: {},
+        brainDump: '',
         collections: {
-          books: [
-            { id: 'c1', text: 'Atomic Habits — James Clear', done: true },
-            { id: 'c2', text: 'The House in the Cerulean Sea', done: false },
-            { id: 'c3', text: 'Solo Leveling (Vol. 1-3)', done: false }
-          ],
-          projects: [
-            { id: 'c4', text: 'Label pantry glass jars', done: true },
-            { id: 'c5', text: 'Organize under-sink cleaning caddy', done: false },
-            { id: 'c6', text: 'Paint guest room accent wall', done: false }
-          ],
-          gifts: [
-            { id: 'c7', text: 'Linen throw blanket (Housewarming)', done: false },
-            { id: 'c8', text: 'Wireless charging pad', done: true }
-          ]
+          books: [],
+          projects: [],
+          gifts: []
         }
       },
-      history: generateSeedHistory()
+      history: {}
     };
 
     let state = loadState();
@@ -1192,12 +1069,13 @@
     function syncTodayToHistory() {
       if (!state || !state.history) return;
       const todayISO = getTodayDateString();
+      const realTodayISO = formatLocalISO(new Date());
       const dayName = DAYS_OF_WEEK[getActiveDateObj().getDay()];
       const zoneTasks = state.home.zones[dayName]?.tasks || [];
 
       if (!state.history[todayISO]) {
         state.history[todayISO] = {
-          habitsCompleted: ['h1', 'h4'],
+          habitsCompleted: [],
           habitsTotal: state.habits.length,
           morningDone: 0,
           morningTotal: state.home.morning.length,
@@ -1214,13 +1092,79 @@
       rec.habitsCompleted = (rec.habitsCompleted || []).filter(id => validIds.has(id));
       rec.habitsTotal = state.habits.length;
 
-      rec.morningDone = state.home.morning.filter(i => i.done).length;
-      rec.morningTotal = state.home.morning.length;
-      rec.eveningDone = state.home.evening.filter(i => i.done).length;
-      rec.eveningTotal = state.home.evening.length;
-      rec.zoneDone = zoneTasks.filter(i => i.done).length;
-      rec.zoneTotal = zoneTasks.length;
-      rec.deepCleanDone = state.home.weekly.filter(i => i.done).length;
+      // Only overwrite live home checklist counts when viewing actual Today
+      if (todayISO === realTodayISO) {
+        rec.morningDone = state.home.morning.filter(i => i.done).length;
+        rec.morningTotal = state.home.morning.length;
+        rec.eveningDone = state.home.evening.filter(i => i.done).length;
+        rec.eveningTotal = state.home.evening.length;
+        rec.zoneDone = zoneTasks.filter(i => i.done).length;
+        rec.zoneTotal = zoneTasks.length;
+        rec.deepCleanDone = state.home.weekly.filter(i => i.done).length;
+      }
+    }
+
+    function getDailyRecord(iso) {
+      if (!state.dailyRecords) state.dailyRecords = {};
+      if (!state.dailyRecords[iso]) {
+        const isCurrentToday = iso === formatLocalISO(new Date());
+        state.dailyRecords[iso] = {
+          checkIn: isCurrentToday
+            ? JSON.parse(JSON.stringify(state.checkIn))
+            : { mood: 'Calm', energy: 3, water: 0, sleep: 8.0 },
+          tasks: isCurrentToday
+            ? JSON.parse(JSON.stringify(state.tasks))
+            : [],
+          schedule: isCurrentToday
+            ? JSON.parse(JSON.stringify(state.schedule))
+            : {}
+        };
+      }
+      return state.dailyRecords[iso];
+    }
+
+    function shiftActiveDay(deltaDays) {
+      state.settings.dayOffset = (state.settings.dayOffset || 0) + deltaDays;
+      const iso = getTodayDateString();
+      const rec = getDailyRecord(iso);
+      state.checkIn = rec.checkIn;
+      state.tasks = rec.tasks;
+      state.schedule = rec.schedule;
+      selectedZoneDay = DAYS_OF_WEEK[getActiveDateObj().getDay()];
+      renderAll();
+      saveState();
+    }
+
+    function jumpToRealToday() {
+      state.settings.dayOffset = 0;
+      const iso = getTodayDateString();
+      const rec = getDailyRecord(iso);
+      state.checkIn = rec.checkIn;
+      state.tasks = rec.tasks;
+      state.schedule = rec.schedule;
+      selectedZoneDay = DAYS_OF_WEEK[getActiveDateObj().getDay()];
+      renderAll();
+      saveState();
+      showToast('Returned to Today');
+    }
+
+    function jumpToSpecificDate(isoStr) {
+      if (!isoStr) return;
+      const [y, m, d] = isoStr.split('-').map(Number);
+      const target = new Date(y, m - 1, d);
+      const realToday = new Date();
+      realToday.setHours(0, 0, 0, 0);
+      target.setHours(0, 0, 0, 0);
+      const diffDays = Math.round((target - realToday) / 86400000);
+      state.settings.dayOffset = diffDays;
+
+      const rec = getDailyRecord(isoStr);
+      state.checkIn = rec.checkIn;
+      state.tasks = rec.tasks;
+      state.schedule = rec.schedule;
+      selectedZoneDay = DAYS_OF_WEEK[getActiveDateObj().getDay()];
+      renderAll();
+      saveState();
     }
 
     function loadState() {
@@ -1228,7 +1172,8 @@
         const saved = localStorage.getItem(STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (!parsed.history) parsed.history = generateSeedHistory();
+          if (!parsed.history) parsed.history = {};
+          if (!parsed.dailyRecords) parsed.dailyRecords = {};
           return parsed;
         }
       } catch (e) {
@@ -1239,6 +1184,13 @@
 
     function saveState(silent = true) {
       try {
+        const activeIso = getTodayDateString();
+        if (!state.dailyRecords) state.dailyRecords = {};
+        state.dailyRecords[activeIso] = {
+          checkIn: state.checkIn,
+          tasks: state.tasks,
+          schedule: state.schedule
+        };
         syncTodayToHistory();
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
         if (supabaseClient && currentCloudUser && !isApplyingRemoteUpdate) {
@@ -1326,7 +1278,7 @@
         if (row && row.data && Object.keys(row.data).length > 0) {
           isApplyingRemoteUpdate = true;
           state = row.data;
-          if (!state.history) state.history = generateSeedHistory();
+          if (!state.history) state.history = {};
           localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
           isApplyingRemoteUpdate = false;
         } else {
@@ -1364,7 +1316,7 @@
             if (payload.new && payload.new.data) {
               isApplyingRemoteUpdate = true;
               state = payload.new.data;
-              if (!state.history) state.history = generateSeedHistory();
+              if (!state.history) state.history = {};
               localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
               applyTheme();
               renderAll();
@@ -1555,7 +1507,7 @@
       renderAll();
       saveState();
       closeResetModal();
-      showToast('Demo data & 95-day history restored');
+      showToast('Planner reset to a clean slate');
     }
 
     // =========================================================================
@@ -1563,9 +1515,31 @@
     // =========================================================================
     function renderTodayHeader() {
       const d = getActiveDateObj();
+      const activeIso = formatLocalISO(d);
+      const realTodayIso = formatLocalISO(new Date());
+      const offset = state.settings.dayOffset || 0;
+
       const options = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
       document.getElementById('todayDateLabel').innerText = d.toLocaleDateString('en-US', options);
       document.getElementById('greetingText').innerText = state.settings.greeting;
+
+      const picker = document.getElementById('dayDatePickerInput');
+      if (picker) picker.value = activeIso;
+
+      const jumpBtn = document.getElementById('jumpTodayBtn');
+      const offsetBadge = document.getElementById('viewingOffsetBadge');
+      if (activeIso === realTodayIso) {
+        jumpBtn.classList.add('bg-themePrimary', 'text-white');
+        jumpBtn.classList.remove('text-themePrimary', 'hover:bg-themeCard');
+        offsetBadge.classList.add('hidden');
+      } else {
+        jumpBtn.classList.remove('bg-themePrimary', 'text-white');
+        jumpBtn.classList.add('text-themePrimary', 'hover:bg-themeCard');
+        offsetBadge.classList.remove('hidden');
+        offsetBadge.innerText = offset < 0
+          ? `${Math.abs(offset)} day${Math.abs(offset) === 1 ? '' : 's'} ago`
+          : `In ${offset} day${offset === 1 ? '' : 's'}`;
+      }
 
       document.querySelectorAll('.mood-btn').forEach(btn => {
         if (btn.dataset.mood === state.checkIn.mood) {
@@ -1710,13 +1684,26 @@
     }
 
     function simulateRollover() {
-      syncTodayToHistory();
+      const currentIso = getTodayDateString();
       const unfinished = state.tasks.filter(t => !t.done);
-      state.tasks = unfinished.map(t => ({ ...t, rolledOver: true }));
-      state.settings.dayOffset = (state.settings.dayOffset || 0) + 1;
+      state.tasks = state.tasks.filter(t => t.done);
+      if (!state.dailyRecords) state.dailyRecords = {};
+      state.dailyRecords[currentIso] = {
+        checkIn: state.checkIn,
+        tasks: state.tasks,
+        schedule: state.schedule
+      };
 
-      state.home.morning.forEach(i => i.done = false);
-      state.home.evening.forEach(i => i.done = false);
+      state.settings.dayOffset = (state.settings.dayOffset || 0) + 1;
+      const nextIso = getTodayDateString();
+      const nextRec = getDailyRecord(nextIso);
+
+      const rolledItems = unfinished.map(t => ({ ...t, id: 't' + Date.now() + Math.random(), rolledOver: true }));
+      nextRec.tasks = [...rolledItems, ...nextRec.tasks];
+
+      state.checkIn = nextRec.checkIn;
+      state.tasks = nextRec.tasks;
+      state.schedule = nextRec.schedule;
 
       const d = getActiveDateObj();
       selectedZoneDay = DAYS_OF_WEEK[d.getDay()];
@@ -1724,7 +1711,7 @@
 
       renderAll();
       saveState();
-      showToast(`Advanced to ${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}! ${unfinished.length} task(s) rolled over.`);
+      showToast(`Moved to ${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}! ${unfinished.length} task(s) rolled over.`);
     }
 
     function getCurrentWeekDates() {
@@ -2798,6 +2785,11 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      const activeIso = getTodayDateString();
+      const rec = getDailyRecord(activeIso);
+      state.checkIn = rec.checkIn;
+      state.tasks = rec.tasks;
+      state.schedule = rec.schedule;
       syncTodayToHistory();
       applyTheme();
       switchTab('today');
